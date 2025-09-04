@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>3D Neon Timer</title>
+<style>
+:root {
+  --digit-size: clamp(60px, 12vw, 120px);
+  --digit-gap: clamp(10px, 2vw, 18px);
+  --primary: #7c5cff;  /* purple */
+  --accent: #00ff7f;   /* green */
+  --glow: #ffcc33;     /* gold */
+  --shadow: 0 6px 18px rgba(0,0,0,.6);
+  --text: #fff;
+}
+
+html, body { margin:0; height:100%; background:black; display:grid; place-items:center; font-family:ui-sans-serif,sans-serif; }
+
+.wrap { text-align:center; }
+
+.timer { display:inline-flex; gap:var(--digit-gap); perspective:1000px; }
+
+.group { display:flex; gap:var(--digit-gap); }
+
+.colon { font-size: clamp(40px, 8vw, 64px); color: var(--accent); text-shadow:0 0 8px var(--accent); }
+
+.digit {
+  position: relative;
+  width: calc(var(--digit-size)*0.7);
+  height: var(--digit-size);
+  transform-style: preserve-3d;
+  transform-origin: center;
+  transition: transform 0.6s cubic-bezier(.4,.2,.2,1);
+}
+
+.block {
+  position:absolute; inset:0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.01));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08),
+              0 0 12px var(--primary),
+              0 0 18px var(--accent),
+              var(--shadow);
+}
+
+.face {
+  position:absolute; inset:0; display:grid; place-items:center;
+  font-weight:800; font-size:calc(var(--digit-size)*0.6);
+  color: var(--text);
+  text-shadow: 0 0 6px var(--primary), 0 0 10px var(--accent), 0 0 12px var(--glow);
+  backface-visibility:hidden;
+}
+
+.face.back { transform: rotateX(180deg); }
+
+.flash {
+  animation: neonFlash 0.6s ease-in-out 4;
+}
+
+@keyframes neonFlash {
+  0%, 100% { text-shadow:0 0 6px var(--primary),0 0 10px var(--accent),0 0 12px var(--glow);}
+  50% { text-shadow:0 0 20px var(--primary),0 0 28px var(--accent),0 0 36px var(--glow);}
+}
+
+.controls { display:flex; gap:6px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
+
+input {
+  width: 50px; height: 42px;
+  border:none; outline:none;
+  background: linear-gradient(135deg, #7c5cff, #00ff7f);
+  color:#fff; font-weight:700; font-size:18px; text-align:center;
+  box-shadow: 0 0 8px var(--primary), 0 0 12px var(--accent), 0 0 16px var(--glow);
+  border-radius:6px;
+}
+
+.btn { padding:8px 12px; border:none; cursor:pointer; font-weight:700; background: linear-gradient(135deg,var(--primary),var(--accent)); color:#fff;}
+.btn.secondary { background:#222; color:#ccc; box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="timer" id="timer">
+    <div class="group" aria-label="hours">
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+    </div>
+    <div class="colon">:</div>
+    <div class="group" aria-label="minutes">
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+    </div>
+    <div class="colon">:</div>
+    <div class="group" aria-label="seconds">
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+      <div class="digit"><div class="block"></div><div class="face">0</div><div class="face back">0</div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <input type="number" id="hoursInput" min="0" placeholder="HH">
+    <input type="number" id="minutesInput" min="0" max="59" placeholder="MM">
+    <input type="number" id="secondsInput" min="0" max="59" placeholder="SS">
+    <button id="setBtn" class="btn secondary">Set Timer</button>
+    <button id="toggleBtn" class="btn">Start</button>
+    <button id="resetBtn" class="btn secondary">Reset</button>
+  </div>
+</main>
+
+<audio id="beep" preload="auto">
+  <source src="https://drive.google.com/uc?export=download&id=1_fEFfd7TLVQjQR55BINJQWIG6Cbz8g_Y" type="audio/mp3">
+</audio>
+
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+<script>
+const timerEl = document.getElementById('timer');
+const groups = {
+  h: timerEl.querySelectorAll('[aria-label="hours"] .digit'),
+  m: timerEl.querySelectorAll('[aria-label="minutes"] .digit'),
+  s: timerEl.querySelectorAll('[aria-label="seconds"] .digit')
+};
+
+let seconds = 0;
+let remaining = 0;
+let running = false;
+let raf = null;
+let lastTick = 0;
+
+function splitTime(total){
+  const h=Math.floor(total/3600);
+  const m=Math.floor((total%3600)/60);
+  const s=total%60;
+  return [h,m,s];
+}
+
+function flashDigit(digit){
+  digit.querySelector('.face').classList.add('flash');
+  setTimeout(()=>digit.querySelector('.face').classList.remove('flash'),2400);
+}
+
+function confettiBurst(){
+  confetti({
+    particleCount: 80,
+    spread: 60,
+    origin: { y: 0.6 },
+    colors: ['#ffcc33','#FFD700','#FFF700']
+  });
+}
+
+function flipDigit(digit, val){
+  const front = digit.querySelector('.face:not(.back)');
+  const back = digit.querySelector('.face.back');
+  back.textContent = val;
+  digit.style.transform = 'rotateX(180deg)';
+  setTimeout(()=>{ 
+    front.textContent = val; 
+    digit.style.transform = 'rotateX(0deg)';
+  }, 300);
+}
+
+function show(total){
+  const [h,m,s]=splitTime(total);
+  const [hT,hO]=[Math.floor(h/10),h%10];
+  const [mT,mO]=[Math.floor(m/10),m%10];
+  const [sT,sO]=[Math.floor(s/10),s%10];
+  flipDigit(groups.h[0],hT); flipDigit(groups.h[1],hO);
+  flipDigit(groups.m[0],mT); flipDigit(groups.m[1],mO);
+  flipDigit(groups.s[0],sT); flipDigit(groups.s[1],sO);
+}
+
+function loop(ts){
+  if(!running) return;
+  if(!lastTick) lastTick=ts;
+  const dt=(ts-lastTick)/1000;
+  
+  if(dt>=1){
+    const step=Math.floor(dt);
+    remaining=Math.max(0,remaining-step);
+    lastTick+=step*1000;
+    show(remaining);
+    if(remaining<=0){ 
+      running=false; toggleBtn.textContent='Restart'; 
+      document.getElementById('beep').play().catch(()=>{});
+      // Neon flash + confetti
+      Object.values(groups).flat().forEach(flashDigit);
+      confettiBurst();
+    }
+  }
+
+  raf=requestAnimationFrame(loop);
+}
+
+const toggleBtn=document.getElementById('toggleBtn');
+const resetBtn=document.getElementById('resetBtn');
+const setBtn=document.getElementById('setBtn');
+const hInput=document.getElementById('hoursInput');
+const mInput=document.getElementById('minutesInput');
+const sInput=document.getElementById('secondsInput');
+
+toggleBtn.addEventListener('click',()=>{
+  if(remaining<=0) remaining=seconds;
+  running=!running;
+  toggleBtn.textContent=running?'Pause':'Start';
+  lastTick=0;
+  cancelAnimationFrame(raf);
+  if(running) raf=requestAnimationFrame(loop);
+});
+
+resetBtn.addEventListener('click',()=>{
+  running=false; toggleBtn.textContent='Start';
+  remaining=seconds; show(remaining);
+  cancelAnimationFrame(raf); lastTick=0;
+});
+
+setBtn.addEventListener('click',()=>{
+  const h=parseInt(hInput.value)||0;
+  const m=parseInt(mInput.value)||0;
+  const s=parseInt(sInput.value)||0;
+  seconds=remaining=h*3600+m*60+s;
+  show(remaining);
+});
+
+show(0);
+</script>
+</body>
+</html>
